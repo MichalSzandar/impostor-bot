@@ -1,0 +1,28 @@
+# ---- PRIVATE DATA: never commit ----
+# Contains real messages from you AND other people, plus PII.
+data/
+*.parquet
+*.jsonl
+
+# ---- Model artifacts ----
+checkpoints/
+runs/
+*.pt
+*.bin
+*.safetensors
+tokenizer/
+
+# ---- Python ----
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# ---- Notebooks (jupytext-paired: commit the .py, not the .ipynb) ----
+notebooks/*.ipynb
+
+# ---- Env ----
+.env

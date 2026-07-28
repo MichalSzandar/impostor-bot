@@ -1,0 +1,29 @@
+# Install torch FIRST, matched to your CUDA version:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124
+torch
+
+# Data pipeline
+pandas
+pyarrow
+numpy
+
+# Stage 1 (scratch GPT)
+tokenizers
+
+# Stage 2 (QLoRA fine-tune)
+transformers
+datasets
+peft
+trl
+bitsandbytes
+accelerate
+tensorboard
+
+# EDA + eval
+matplotlib
+seaborn
+jupyterlab
+jupytext
+
+# Tests
+pytest
