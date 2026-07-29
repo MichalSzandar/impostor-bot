@@ -25,5 +25,7 @@ seaborn
 jupyterlab
 jupytext
 
-# Tests
+# Tests + CI (mirrors .github/workflows/)
 pytest
+black
+pylint

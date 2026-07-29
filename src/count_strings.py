@@ -43,7 +43,8 @@ def load(data_path: Path, path_filter: str | None, who: str) -> pd.DataFrame:
     if not data_path.exists():
         raise SystemExit(
             f"{data_path} not found. Run parse_raw_data.py first:\n"
-            "  python -m src.parse_raw_data --export data/raw/<export> --out data/processed/messages.parquet"
+            "  python -m src.parse_raw_data --export data/raw/<export> \\\n"
+            "      --out data/processed/messages.parquet"
         )
 
     df = pd.read_parquet(data_path)
@@ -54,7 +55,9 @@ def load(data_path: Path, path_filter: str | None, who: str) -> pd.DataFrame:
         ].str.contains(path_filter, case=False, regex=False, na=False)
         df = df[mask]
         if df.empty:
-            raise SystemExit(f"No threads match {path_filter!r}. Try --list to see what exists.")
+            raise SystemExit(
+                f"No threads match {path_filter!r}. Try --list to see what exists."
+            )
 
     if who == "me":
         df = df[df["is_me"]]
@@ -112,22 +115,45 @@ def list_threads(data_path: Path, top: int) -> None:
 
 
 def main() -> None:
+    """Count and print the most repeated strings, per the command-line options."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--data", type=Path, default=DEFAULT_DATA, help="Parsed messages parquet")
-    parser.add_argument("--path", type=str, default=None,
-                        help="Only count threads whose id or title contains this substring")
-    parser.add_argument("--mode", choices=("message", "word", "ngram"), default="message",
-                        help="Count whole messages, single words, or word n-grams")
-    parser.add_argument("-n", type=int, default=2, help="n-gram size (with --mode ngram)")
+    parser.add_argument(
+        "--data", type=Path, default=DEFAULT_DATA, help="Parsed messages parquet"
+    )
+    parser.add_argument(
+        "--path",
+        type=str,
+        default=None,
+        help="Only count threads whose id or title contains this substring",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("message", "word", "ngram"),
+        default="message",
+        help="Count whole messages, single words, or word n-grams",
+    )
+    parser.add_argument(
+        "-n", type=int, default=2, help="n-gram size (with --mode ngram)"
+    )
     parser.add_argument("--top", type=int, default=25, help="How many results to show")
-    parser.add_argument("--min-len", type=int, default=1, help="Ignore strings shorter than this")
+    parser.add_argument(
+        "--min-len", type=int, default=1, help="Ignore strings shorter than this"
+    )
     parser.add_argument("--me", action="store_true", help="Only your messages")
-    parser.add_argument("--them", action="store_true", help="Only other people's messages")
-    parser.add_argument("--case-sensitive", action="store_true", help="Do not lowercase before counting")
-    parser.add_argument("--no-attachments", action="store_true", help="Exclude <photo>/<sticker> tokens")
-    parser.add_argument("--list", action="store_true", help="List available threads and exit")
+    parser.add_argument(
+        "--them", action="store_true", help="Only other people's messages"
+    )
+    parser.add_argument(
+        "--case-sensitive", action="store_true", help="Do not lowercase before counting"
+    )
+    parser.add_argument(
+        "--no-attachments", action="store_true", help="Exclude <photo>/<sticker> tokens"
+    )
+    parser.add_argument(
+        "--list", action="store_true", help="List available threads and exit"
+    )
     args = parser.parse_args()
 
     if args.list:
@@ -157,8 +183,10 @@ def main() -> None:
     scope = args.path or "whole corpus"
     speaker = {"me": "you", "them": "others", "all": "everyone"}[who]
 
-    print(f"{scope}  |  {speaker}  |  {len(df):,} messages  |  {total:,} {unit}, "
-          f"{len(counts):,} distinct\n")
+    print(
+        f"{scope}  |  {speaker}  |  {len(df):,} messages  |  {total:,} {unit}, "
+        f"{len(counts):,} distinct\n"
+    )
 
     if not counts:
         return

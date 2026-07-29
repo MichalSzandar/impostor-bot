@@ -8,7 +8,9 @@ filtering of boring replies. Those are modelling decisions and belong in build_d
 so that a suspicious result can always be traced to either parsing or modelling, never both.
 
 Usage:
-    python -m src.parse_raw_data --export data/raw/<export_dir> --out data/processed/messages.parquet
+    python -m src.parse_raw_data \
+        --export data/raw/<export_dir> \
+        --out data/processed/messages.parquet
 """
 
 from __future__ import annotations
@@ -23,7 +25,13 @@ from pathlib import Path
 import pandas as pd
 
 # Subfolders of `messages/` that contain conversation threads.
-THREAD_FOLDERS = ("inbox", "archived_threads", "e2ee_cutover", "filtered_threads", "message_requests")
+THREAD_FOLDERS = (
+    "inbox",
+    "archived_threads",
+    "e2ee_cutover",
+    "filtered_threads",
+    "message_requests",
+)
 
 # Keys whose presence means the message carried media instead of text.
 ATTACHMENT_KEYS = ("photos", "videos", "sticker", "audio_files", "gifs", "files")
@@ -149,6 +157,87 @@ def parse_single_chunk(file_path: Path) -> tuple[list[dict], dict]:
     return payload.get("messages", []), payload
 
 
+def load_thread_chunks(thread_dir: Path, stats: Counter) -> tuple[list[dict], dict]:
+    """Load and chronologically order every chunk belonging to one thread.
+
+    Args:
+        thread_dir: Directory containing this thread's message_*.json files.
+        stats: Counter for bookkeeping; unreadable files are counted, not raised.
+
+    Returns:
+        A (messages, thread_metadata) tuple, messages sorted oldest-first.
+    """
+    raw_messages: list[dict] = []
+    metadata: dict = {}
+
+    for chunk_path in thread_dir.glob("message_*.json"):
+        try:
+            messages, payload = parse_single_chunk(chunk_path)
+        except ValueError as e:
+            print(f"  ! {e}", file=sys.stderr)
+            stats["unreadable_files"] += 1
+            continue
+        raw_messages.extend(messages)
+        metadata = metadata or payload
+
+    # Chunks are stored newest-first, and glob order is arbitrary. Sorting on the timestamp
+    # makes both facts irrelevant, and survives Meta changing either convention.
+    raw_messages.sort(key=lambda m: m.get("timestamp_ms", 0))
+    return raw_messages, metadata
+
+
+def thread_fields(metadata: dict, thread_dir: Path, thread_folder: str) -> dict:
+    """Derive the per-thread columns that every row in a thread shares.
+
+    Args:
+        metadata: Any one chunk's payload, which carries the thread-level keys.
+        thread_dir: The thread's directory, used as a fallback title and for the id.
+        thread_folder: Top-level folder the thread came from.
+
+    Returns:
+        A dict of thread-level column values.
+    """
+    participants = [
+        fix_mojibake(p.get("name", "")) for p in metadata.get("participants", [])
+    ]
+
+    # `thread_type` is absent from this export, so it is derived from participant count.
+    n_participants = len(participants)
+    if n_participants == 2:
+        thread_type = "Regular"
+    elif n_participants > 2:
+        thread_type = "RegularGroup"
+    else:
+        thread_type = "Unknown"
+
+    return {
+        "thread_id": f"{thread_folder}/{thread_dir.name}",
+        "thread_title": fix_mojibake(metadata.get("title")) or thread_dir.name,
+        "thread_folder": thread_folder,
+        "thread_type": thread_type,
+        "n_participants": n_participants,
+    }
+
+
+def message_text(
+    message: dict, content: str | None, kind: str, keep_attachments: bool
+) -> str | None:
+    """Return the text to store for a message, or None if it should be dropped.
+
+    Args:
+        message: One raw message dict.
+        content: Its mojibake-repaired content.
+        kind: The result of classify_message.
+        keep_attachments: Whether media-only messages become placeholder tokens.
+
+    Returns:
+        The text to store, or None if nothing usable remains.
+    """
+    if kind == "attachment":
+        return attachment_token(message) if keep_attachments else None
+    return content.strip() or None
+
+
 def parse_single_thread(
     thread_dir: Path,
     thread_folder: str,
@@ -169,37 +258,11 @@ def parse_single_thread(
     """
     stats = stats if stats is not None else Counter()
 
-    raw_messages: list[dict] = []
-    metadata: dict = {}
-
-    for chunk_path in thread_dir.glob("message_*.json"):
-        try:
-            messages, payload = parse_single_chunk(chunk_path)
-        except ValueError as e:
-            print(f"  ! {e}", file=sys.stderr)
-            stats["unreadable_files"] += 1
-            continue
-        raw_messages.extend(messages)
-        metadata = metadata or payload
-
+    raw_messages, metadata = load_thread_chunks(thread_dir, stats)
     if not raw_messages:
         return pd.DataFrame()
 
-    # Chunks are stored newest-first, and glob order is arbitrary. Sorting on the timestamp
-    # makes both facts irrelevant, and survives Meta changing either convention.
-    raw_messages.sort(key=lambda m: m.get("timestamp_ms", 0))
-
-    participants = [fix_mojibake(p.get("name", "")) for p in metadata.get("participants", [])]
-    title = fix_mojibake(metadata.get("title")) or thread_dir.name
-
-    # `thread_type` is absent from this export, so it is derived from participant count.
-    n_participants = len(participants)
-    if n_participants == 2:
-        thread_type = "Regular"
-    elif n_participants > 2:
-        thread_type = "RegularGroup"
-    else:
-        thread_type = "Unknown"
+    fields = thread_fields(metadata, thread_dir, thread_folder)
 
     rows = []
     for message in raw_messages:
@@ -212,24 +275,16 @@ def parse_single_thread(
             stats[f"dropped_{kind}"] += 1
             continue
 
-        if kind == "attachment":
-            if not keep_attachments:
-                stats["dropped_attachment"] += 1
-                continue
-            text = attachment_token(message)
-        else:
-            text = content.strip()
-            if not text:
-                stats["dropped_empty"] += 1
-                continue
+        text = message_text(message, content, kind, keep_attachments)
+        if text is None:
+            stats[
+                "dropped_attachment" if kind == "attachment" else "dropped_empty"
+            ] += 1
+            continue
 
         rows.append(
             {
-                "thread_id": f"{thread_folder}/{thread_dir.name}",
-                "thread_title": title,
-                "thread_folder": thread_folder,
-                "thread_type": thread_type,
-                "n_participants": n_participants,
+                **fields,
                 "sender": fix_mojibake(message.get("sender_name")) or "<unknown>",
                 "timestamp_ms": message.get("timestamp_ms", 0),
                 "text": text,
@@ -281,7 +336,9 @@ def detect_me(df: pd.DataFrame) -> str:
     Returns:
         The account owner's display name.
     """
-    per_thread = df.groupby("sender")["thread_id"].nunique().sort_values(ascending=False)
+    per_thread = (
+        df.groupby("sender")["thread_id"].nunique().sort_values(ascending=False)
+    )
     if len(per_thread) > 1 and per_thread.iloc[0] < per_thread.iloc[1] * 1.5:
         print(
             f"  ! Ambiguous owner: {per_thread.index[0]!r} ({per_thread.iloc[0]} threads) vs "
@@ -339,13 +396,15 @@ def verify(df: pd.DataFrame, stats: Counter) -> None:
     assert residual == 0, f"{residual} messages still look mojibake-encoded"
 
     ordered = df.groupby("thread_id")["timestamp_ms"].is_monotonic_increasing
-    assert ordered.all(), f"Timestamps not ascending in: {list(ordered[~ordered].index[:5])}"
+    assert (
+        ordered.all()
+    ), f"Timestamps not ascending in: {list(ordered[~ordered].index[:5])}"
 
     dropped = sum(v for k, v in stats.items() if k.startswith("dropped_"))
     accounted = stats["kept"] + dropped
-    assert accounted == stats["messages_seen"], (
-        f"Message accounting mismatch: {accounted} classified vs {stats['messages_seen']} seen"
-    )
+    assert (
+        accounted == stats["messages_seen"]
+    ), f"Message accounting mismatch: {accounted} classified vs {stats['messages_seen']} seen"
 
     # Only 1:1 threads carry a meaningful expectation here. In a group of 40 people your share
     # is legitimately small, so a corpus dominated by group chats would trip a naive global check.
@@ -361,12 +420,20 @@ def verify(df: pd.DataFrame, stats: Counter) -> None:
 
 
 def main() -> None:
+    """Parse an export from the command line and write the messages table to disk."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--export", type=Path, required=True, help="Extracted export root directory")
+    parser.add_argument(
+        "--export", type=Path, required=True, help="Extracted export root directory"
+    )
     parser.add_argument("--out", type=Path, required=True, help="Output .parquet path")
-    parser.add_argument("--me", type=str, default=None, help="Your display name (auto-detected if omitted)")
+    parser.add_argument(
+        "--me",
+        type=str,
+        default=None,
+        help="Your display name (auto-detected if omitted)",
+    )
     parser.add_argument(
         "--drop-attachments",
         action="store_true",
@@ -387,15 +454,21 @@ def main() -> None:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(args.out, index=False)
 
-    print(f"\nAccount owner: {me!r} ({'auto-detected' if not args.me else 'from --me'})")
+    print(
+        f"\nAccount owner: {me!r} ({'auto-detected' if not args.me else 'from --me'})"
+    )
     print(f"\nThreads:  {stats['threads']}")
     print(f"Seen:     {stats['messages_seen']:,}")
-    print(f"Kept:     {stats['kept']:,}  ({df.is_me.sum():,} yours, {(~df.is_me).sum():,} theirs)")
+    print(
+        f"Kept:     {stats['kept']:,}  ({df.is_me.sum():,} yours, {(~df.is_me).sum():,} theirs)"
+    )
     for key in sorted(k for k in stats if k.startswith("dropped_")):
         print(f"  {key:22s} {stats[key]:,}")
     print(f"\n1:1 threads:    {df[df.thread_type == 'Regular'].thread_id.nunique()}")
     print(f"Group threads:  {df[df.thread_type == 'RegularGroup'].thread_id.nunique()}")
-    print(f"Date range:     {df.timestamp.min():%Y-%m-%d} .. {df.timestamp.max():%Y-%m-%d}")
+    print(
+        f"Date range:     {df.timestamp.min():%Y-%m-%d} .. {df.timestamp.max():%Y-%m-%d}"
+    )
     print(f"\nWrote {args.out}")
 
 
