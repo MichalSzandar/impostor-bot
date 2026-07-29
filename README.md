@@ -141,7 +141,8 @@ Trained on a single RTX 3050 Laptop GPU (4 GB VRAM).
 ```
 messenger-bot/
 ├── src/
-│   ├── parse_export.py     # Export walker: encoding repair, ordering, filtering → tidy table
+│   ├── parse_raw_data.py   # Export walker: encoding repair, ordering, filtering → tidy table
+|   ├── count_strings.py    # Helper  script - lists most repeated words in a specific chat
 │   ├── build_dataset.py    # Turn merging, sessionization, SFT pair construction
 │   ├── pii.py              # PII scrubbing and participant pseudonymization
 │   ├── scratch/            # Stage 1 — transformer implemented from scratch
