@@ -6,6 +6,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
+#       jupytext_version: 1.19.5
 #   kernelspec:
 #     display_name: Python 3
 #     language: python
@@ -30,6 +31,7 @@
 # The plan guessed 60 seconds and 4 hours. This measures them instead.
 
 # %%
+# pylint: disable=missing-module-docstring,wrong-import-position
 import os
 import sys
 

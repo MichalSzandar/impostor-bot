@@ -6,7 +6,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.4
+#       jupytext_version: 1.19.5
 #   kernelspec:
 #     display_name: Python 3
 #     language: python
@@ -29,6 +29,7 @@
 #    accounted for by a handful of distinct strings?
 
 # %%
+# pylint: disable=missing-module-docstring,wrong-import-position
 import os
 import sys
 
@@ -136,8 +137,8 @@ cutoffs = pd.DataFrame(
         for n in (1, 2, 3, 4, 5, 10, 15, 20)
     ]
 )
-cutoffs["share"] = cutoffs["share"].map("{:.1%}".format)
-cutoffs
+cutoffs["share"] = cutoffs["share"].map(lambda share: f"{share:.1%}")
+cutoffs  # pylint: disable=pointless-statement
 
 # %%
 one_word = (words == 1).mean()
