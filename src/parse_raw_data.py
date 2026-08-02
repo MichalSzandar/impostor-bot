@@ -58,9 +58,6 @@ SYSTEM_PATTERNS = [
     r"^.{0,60} do[łl][ąa]czy[łl]a? do grupy",
     r"^.{0,60} zmieni[łl]a? nazw[ęe] grupy",
     r"named the group",
-    # Video/voice call notices. These carry no call_duration key, so unlike actual calls they
-    # can only be caught by text. Requiring a call verb immediately before "rozmow" keeps real
-    # messages about conversations ("Mam rozmowę o staż") out of the filter.
     r"^(.{0,60} )?(do[łl][ąa]czy|rozpocz|zako[ńn]czy|opu[śs]ci)[a-ząćęłńóśźż]* (do )?rozmow",
     r"(joined|started|ended) the (video )?(call|chat)",
     r"^.{0,60} zareagowa[łl]a? .{1,4} na Tw",
