@@ -1,0 +1,10 @@
+[
+  {
+    "model": "speakleash/Bielik-1.5B-v3.0-Instruct",
+    "adapter": null,
+    "examples": 886,
+    "tokens": 18278,
+    "loss": 3.6403,
+    "perplexity": 38.11
+  }
+]
