@@ -395,9 +395,7 @@ def verify(train: list[dict], val: list[dict], count_tokens=estimate_tokens) -> 
         AssertionError: If any invariant is violated.
     """
     assert train and val, "one of the splits is empty"
-
-    # Leakage. Easy to get subtly wrong and nearly invisible afterwards: a thread on both
-    # sides makes validation loss look good for the wrong reason.
+    
     train_threads = {e["thread_id"] for e in train}
     val_threads = {e["thread_id"] for e in val}
     overlap = train_threads & val_threads
