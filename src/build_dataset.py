@@ -395,7 +395,7 @@ def verify(train: list[dict], val: list[dict], count_tokens=estimate_tokens) -> 
         AssertionError: If any invariant is violated.
     """
     assert train and val, "one of the splits is empty"
-    
+
     train_threads = {e["thread_id"] for e in train}
     val_threads = {e["thread_id"] for e in val}
     overlap = train_threads & val_threads

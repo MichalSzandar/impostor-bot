@@ -22,10 +22,11 @@ import argparse
 from pathlib import Path
 
 import peft
-import torch
 from datasets import load_dataset
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+from transformers import AutoTokenizer
 from trl import SFTConfig, SFTTrainer
+
+from src.model_loading import load_quantized_model
 
 # --- Configuration ------------------------------------------------------------------------
 
@@ -85,21 +86,9 @@ def load_model_and_tokenizer(model_path: str):
     Returns:
         A (model, tokenizer) tuple, model ready for training.
     """
-    # Storage is 4-bit NF4; arithmetic still happens in bfloat16, which the RTX 3050 (Ampere)
-    # supports natively. Double quantisation compresses the per-block scale constants too.
-    bnb = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_quant_type="nf4",
-        bnb_4bit_use_double_quant=True,
-        bnb_4bit_compute_dtype=torch.bfloat16,
-    )
-    model = AutoModelForCausalLM.from_pretrained(
-        model_path,
-        quantization_config=bnb,
-        dtype=torch.bfloat16,
-        device_map={"": 0},
-        attn_implementation="sdpa",
-    )
+    # No adapter argument: training attaches freshly initialised LoRA layers below, rather
+    # than loading trained ones.
+    model = load_quantized_model(model_path)
 
     # Casts layer norms to fp32 and makes the inputs require grad so gradients can reach the
     # adapters through the frozen quantised layers. Skipping this is a common cause of NaN

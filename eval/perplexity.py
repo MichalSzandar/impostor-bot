@@ -21,29 +21,14 @@ import math
 from pathlib import Path
 
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
-from peft import PeftModel
+from transformers import AutoTokenizer
+
+from src.model_loading import load_quantized_model
 
 
 def load_model(model_path: str, adapter: str | None):
     """Load the base model in 4-bit, optionally with a LoRA adapter attached."""
-    bnb = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_quant_type="nf4",
-        bnb_4bit_use_double_quant=True,
-        bnb_4bit_compute_dtype=torch.bfloat16,
-    )
-    model = AutoModelForCausalLM.from_pretrained(
-        model_path,
-        quantization_config=bnb,
-        dtype=torch.bfloat16,
-        device_map={"": 0},
-        attn_implementation="sdpa",
-    )
-
-    if adapter:
-        model = PeftModel.from_pretrained(model, adapter)
-
+    model = load_quantized_model(model_path, adapter)
     model.eval()
     return model
 

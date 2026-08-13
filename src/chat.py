@@ -28,12 +28,9 @@ from datetime import datetime
 from pathlib import Path
 
 import torch
-from transformers import (
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    BitsAndBytesConfig,
-    TextStreamer,
-)
+from transformers import AutoTokenizer, TextStreamer
+
+from src.model_loading import load_quantized_model
 
 MODEL_PATH = "/home/micha-szandarowski/Dokumenty/Projekty/ml/Bielik-1.5B-v3.0-Instruct"
 
@@ -57,24 +54,7 @@ def load(model_path: str, adapter: str | None):
     Returns:
         A (model, tokenizer) tuple in eval mode.
     """
-    bnb = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_quant_type="nf4",
-        bnb_4bit_use_double_quant=True,
-        bnb_4bit_compute_dtype=torch.bfloat16,
-    )
-    model = AutoModelForCausalLM.from_pretrained(
-        model_path,
-        quantization_config=bnb,
-        dtype=torch.bfloat16,
-        device_map={"": 0},
-        attn_implementation="sdpa",
-    )
-
-    if adapter:
-        from peft import PeftModel  # pylint: disable=import-outside-toplevel
-
-        model = PeftModel.from_pretrained(model, adapter)
+    model = load_quantized_model(model_path, adapter)
 
     # The tokenizer is saved alongside the adapter by train_qlora, so prefer that copy —
     # it carries any chat-template or special-token changes made during training.
