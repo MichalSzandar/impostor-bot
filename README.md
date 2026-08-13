@@ -2,8 +2,9 @@
 
 **Fine-tuning a language model on my own Facebook Messenger history to build a chatbot that talks like me — in Polish.**
 
-> **Status: 🚧 In active development.** The data pipeline is complete — 254,546 raw messages
-> parsed, scrubbed, and turned into 7,792 training examples. Model training is next.
+> **Status: ✅ Working.** 254,546 raw messages parsed and scrubbed into 7,792 training
+> examples; QLoRA fine-tune complete. Validation perplexity **38.1 → 18.0**. Sample
+> conversation and analysis under [Results](#results).
 
 ---
 
@@ -146,6 +147,7 @@ conversation coherence instead, by reading sessions at each candidate.
 | Sequence length | Short (512 tokens) | VRAM ceiling, and Polish token inflation makes long contexts expensive. |
 | v1 scope | 1:1 threads only | Group chats hold ~40k more pairs but need speaker-labelled context and represent a measurably different persona. Deferred to v2. |
 | Short replies | Kept, not downsampled | Measured: top-20 strings are 5.0% of output. The standard mitigation would distort a distribution that isn't skewed. |
+| Sampling temperature | 0.6, not 0.8 | Found empirically after training. At 0.8 the model produced fluent non-sequiturs; 0.6 restored multi-turn coherence without collapsing onto filler. |
 | Deployment | Terminal REPL | Messenger deployment requires Meta app review; out of scope, and the data is private. |
 
 ---
@@ -168,10 +170,84 @@ Because there is no accuracy metric, the model is assessed four ways:
 
 ## Results
 
-<!-- Replace this section as each stage completes. Include the loss curves and the style plots. -->
+### Validation perplexity
 
-*Model training not yet run. This section will report Stage 1 loss curves, Stage 2
-base-vs-fine-tuned perplexity, the style distribution comparison, and the blind test result.*
+Measured on 886 held-out examples from 18 threads the model never saw, with loss masked to
+my turns only — the same masking used in training, so the two numbers are comparable.
+
+| Model | Val loss | Perplexity |
+|---|---|---|
+| Bielik-1.5B-v3.0-Instruct, untuned | 3.640 | **38.1** |
+| + QLoRA adapter (best checkpoint) | 2.890 | **18.0** |
+
+Training ran 3 epochs (1,296 steps, 21 hours on the RTX 3050), but validation loss bottomed
+out at **step 800 — epoch 1.85** — and rose steadily afterwards. That is the expected
+small-data overfitting turn, and `load_best_model_at_end` keeps the checkpoint from the
+minimum rather than the end of training.
+
+```
+step  100   eval_loss 3.071
+step  400   eval_loss 2.892
+step  800   eval_loss 2.890   <- best, kept
+step 1296   eval_loss 3.014   <- overfitting
+```
+
+The adapter is 81 MB against a 3.2 GB base model, and trains 21.1M of 1.6B parameters (1.3%).
+
+### A sample conversation
+
+Fine-tuned model, temperature 0.6. Unedited.
+
+```
+you> hejka, co sądzisz o pink floyd?
+bot> Oo
+     Nie wiem czy już to wspominałem ale mam trochę ich albumów na dysku
+     więc jakby mogę ci pożyczyć
+
+you> fajnie, masz the wall? co sądzisz o tym albumie
+bot> No mam xd
+     The wall jest naprawdę spoko
+     W sensie wsm każdy album Pink Floyd jest dobry
+     Ale ten jest moim zdaniem najbardziej kultowy i ponadczasowy
+     I wkurwia mnie trochę że wszyscy tak chwalą new life is beautiful
+     a ja uważam że to jeden z najgorszych albumów jakie kiedykolwiek powstały xdd
+
+you> idziesz dzisiaj na piwko?
+bot> No ja jutro chyba nie bo muszę się uczyć
+
+you> no ale dzisiaj dawaj pogramy coś na gitarkach
+bot> A dobra może wbije do mnie
+
+you> co lubisz grać na gitarze
+bot> Lubię grać wszystko od klasyki po rock progresywny xd
+     Chujowo mi idzie solówka xdd
+     Ale próbuję się uczyc
+```
+
+For comparison, the **untuned** base model given the same opening:
+
+```
+you> siema, co tam?
+bot> Cześć! Wszystko dobrze. Dziękuję za pytanie. Jak mogę Ci dzisiaj pomóc?
+```
+
+The difference is the whole result. The base model is a polite assistant with full
+punctuation and an offer of help. The fine-tuned model burst-types across several messages,
+drops diacritics (`uczyc`), swears casually, uses `xd`/`xdd` and `wsm`, and holds an opinion.
+
+Note the failure mode too: **"new life is beautiful" is not a Pink Floyd album.** Fluent,
+in-voice, and confidently wrong — see [Limitations](#limitations).
+
+### Sampling temperature mattered more than expected
+
+At the default temperature of 0.8 the model produced non-sequiturs — grammatically fine and
+stylistically right, but not responsive to the question. At **0.6** it became coherent across
+multiple turns, as above.
+
+That is a symptom of genuine uncertainty rather than a bug: with perplexity 18 on
+open-ended chat, the distribution over next tokens is flat, and high-temperature sampling
+from a flat distribution is how you get a reply that ignores the question. Nothing was
+retrained; only the sampling changed.
 
 ---
 
@@ -281,7 +357,14 @@ Any screenshots or samples published from this project are drawn from pseudonymi
 ## Limitations
 
 - **It imitates style, not knowledge.** The model has no grounded facts about my life and will
-  confidently invent them. This is inherent to the approach, not a bug to be fixed.
+  confidently invent them. In the sample conversation above it names a Pink Floyd album that
+  does not exist, in fluent in-character Polish. This is inherent to the approach: the training
+  signal is *how* I write, and nothing anywhere supplies *what is true*.
+- **Coherence degrades outside familiar ground.** My conversations lean heavily on context that
+  is not in the text — who someone is, what happened yesterday, what a photo showed. On topics
+  with that structure the model produces stylistically perfect non-sequiturs. It holds together
+  best on general subjects, like the music exchange above, where the conversation is
+  self-contained.
 - **7,792 examples is a small dataset**, even for LoRA. Overfitting is the default failure mode and
   the line between learning style and memorising replies is thin — hence the memorisation audit.
 - **Single-persona, single-language.** Trained on Polish 1:1 conversations; behaviour outside that

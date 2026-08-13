@@ -26,3 +26,7 @@ notebooks/*.ipynb
 
 # ---- Env ----
 .env
+
+
+# ---- Logs ----
+*.log
